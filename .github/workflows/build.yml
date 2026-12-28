@@ -188,6 +188,10 @@ jobs:
       !cancelled() && github.ref_type == 'tag' && needs.build.result == 'success' &&
       (needs.sign_windows_release.result == 'success' || needs.build.outputs.sign_release != 'true')
     steps:
+      - uses: actions/checkout@v7
+        if: needs.build.outputs.sign_release == 'true'
+        with:
+          persist-credentials: false
       - name: Get the version
         id: get_version
         run: echo "VERSION=${GITHUB_REF/refs\/tags\//}" >> "$GITHUB_OUTPUT"
@@ -218,6 +222,8 @@ jobs:
         if: needs.build.outputs.sign_release == 'true'
         shell: pwsh
         run: |
+          . ./ci/Assert-SignedPeMatchesSource.ps1
+          $package = "$env:BUILD_DIRECTORY/$env:DISTRIBUTE_DIRECTORY/$env:PACKAGE_DIRECTORY"
           foreach ($name in @('color_picker.node')) {
             $file = Join-Path 'signed-windows-binaries' $name
             $signature = Get-AuthenticodeSignature -LiteralPath $file
@@ -225,7 +231,9 @@ jobs:
                 $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Logitech Inc') {
               throw "Expected a valid embedded Logitech Inc signature on $file (status: $($signature.Status))"
             }
-            Copy-Item -LiteralPath $file -Destination "$env:BUILD_DIRECTORY/$env:DISTRIBUTE_DIRECTORY/$env:PACKAGE_DIRECTORY/"
+            $source = Join-Path $package $name
+            Assert-SignedPeMatchesSource -Source $source -Signed $file
+            Copy-Item -LiteralPath $file -Destination $source
             Write-Host "$name SHA-256: $((Get-FileHash -LiteralPath $file).Hash)"
           }
       - name: Tar artifact for deployment
